@@ -144,7 +144,8 @@ pub enum Ending {
     Raised(CallFailure),
     /// Its stream broke or carried the provider's error part way.
     StreamBroke { charge: Charge, cause: CallFailure },
-    /// The client dropped its stream after some of it was read, which is charged as served.
+    /// The client dropped its stream after some of it was read, which is charged as served, with
+    /// all the provider sent when the stream was read on to its end.
     Disconnected(ServedCall),
     /// The client dropped its stream before anything of it was read.
     Abandoned,
@@ -526,6 +527,11 @@ fn watch_stream<E: Endpoint, K: CallHooks>(
                         .or_else(|| seen.first_event.get().copied()),
                 };
                 let ending = match outcome {
+                    Outcome::Ended(counts)
+                        if record::read(|entries| entries.client_left).unwrap_or(false) =>
+                    {
+                        Ending::Disconnected(served(charged(counts)))
+                    }
                     Outcome::Ended(counts) => Ending::Served(served(charged(counts))),
                     Outcome::Dropped(counts) => Ending::Disconnected(served(charged(counts))),
                     Outcome::Failed { counted, cause, .. } => Ending::StreamBroke {

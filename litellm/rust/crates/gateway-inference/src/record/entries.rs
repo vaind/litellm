@@ -160,6 +160,9 @@ pub struct CallState {
     /// [`CallState::respond_with_error`] was told.
     error_response: Option<ErrorResponse>,
     pub failure: Option<CallFailure>,
+    /// The client dropped the response body before its end. Its stream may still be read on, and
+    /// then ends as if the client had stayed.
+    pub(crate) client_left: bool,
     /// Whether the call's attempts run under a deployment's stream timeout, by the route's own
     /// rule.
     pub stream_timeout: bool,
@@ -212,6 +215,7 @@ impl CallState {
             failed_attempts: Vec::new(),
             error_response: None,
             failure: None,
+            client_left: false,
             stream_timeout: false,
             stream_response: false,
             callback_time: Duration::ZERO,
