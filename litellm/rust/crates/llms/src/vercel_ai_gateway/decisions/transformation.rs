@@ -9,6 +9,7 @@ use litellm_llms_types::formats::decisions::{
     DecisionsIRRequest, DecisionsIRResponse, DecisionsIRUsage, OpenAIDecisionInputTokensDetails,
     OpenAIDecisionResponse,
 };
+use litellm_llms_types::serde_compat::FiniteF64;
 
 use crate::base_llm::decisions::transformation::{
     BaseDecisionsConfig, DecisionsResponseError, UnsupportedDecisionsRequest, usage_reported_cost,
@@ -112,9 +113,13 @@ struct GatewayRouting {
     routing: Routing,
 }
 
+/// The gateway writes its amounts as decimal strings
+#[serde_with::serde_as]
 #[derive(Deserialize)]
 struct GatewayCharge {
+    #[serde_as(deserialize_as = "FiniteF64")]
     cost: f64,
+    #[serde_as(deserialize_as = "Option<FiniteF64>")]
     #[serde(default, rename = "marketCost")]
     market_cost: Option<f64>,
 }
@@ -212,11 +217,19 @@ mod tests {
     }
 
     #[rstest]
-    #[case::system_credentials("system", 0.5)]
-    #[case::own_key("byok", 2.5)]
-    fn the_gateway_charge_is_the_reported_cost(#[case] credential_type: &str, #[case] cost: f64) {
+    #[case::system_credentials("system", json!(0.5), json!(2.0), 0.5)]
+    #[case::own_key("byok", json!(0.5), json!(2.0), 2.5)]
+    #[case::system_credentials_as_text("system", json!("0.00005722"), json!("0.00005722"), 0.00005722)]
+    #[case::own_key_as_text("byok", json!("0"), json!("0.00005722"), 0.00005722)]
+    #[case::no_market_cost("byok", json!("0.5"), json!(null), 0.5)]
+    fn the_gateway_charge_is_the_reported_cost(
+        #[case] credential_type: &str,
+        #[case] charged: Value,
+        #[case] market_cost: Value,
+        #[case] cost: f64,
+    ) {
         let usage = usage_after(json!({
-            "gateway": {"cost": 0.5, "marketCost": 2.0, "routing": routing(credential_type)},
+            "gateway": {"cost": charged, "marketCost": market_cost, "routing": routing(credential_type)},
         }));
 
         assert_eq!(usage.extra.get("cost"), Some(&json!(cost)));
